@@ -126,11 +126,16 @@ if prompt:
                 images = [f for f in files if (f.type or "").startswith("image/")]
                 file_txt = "".join(f"\n[File: {f.name}]\n{read_file(f)}" for f in files if f not in images)
                 links = []
+                # الأسئلة اللي بعد الصورة في نفس المحادثة لازم تشوف نفس الصورة
+                saved_images = st.session_state.setdefault("images", {})
                 if images:
+                    saved_images[st.session_state.chat_id] = [image_url(f) for f in images[:3]]
+                urls = saved_images.get(st.session_state.chat_id, []) if images or not files else []
+                if urls:
                     model = VISION_MODEL
                     content = [{"type": "text", "text": text + file_txt}]
-                    for f in images[:3]:
-                        content.append({"type": "image_url", "image_url": {"url": image_url(f)}})
+                    for url in urls:
+                        content.append({"type": "image_url", "image_url": {"url": url}})
                 else:
                     model = TEXT_MODEL
                     sources_txt = ""
