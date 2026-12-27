@@ -149,6 +149,7 @@ with st.sidebar.expander("🔌 Plugins"):
     web_on = st.toggle("بحث الويب", value=True)
     teacher = st.toggle("وضع المدرس")
     roblox = st.toggle("خبير Roblox")
+    double_check = st.toggle("مراجعة مزدوجة (أبطأ)")
 
 with st.sidebar.expander("⭐ Upgrade"):
     st.markdown("""**R3D Pro — 5$**
@@ -249,6 +250,12 @@ if prompt:
                 sys_inst += " Teacher mode: give hints first and ask the user to try before giving the answer."
             if roblox:
                 sys_inst += " Roblox expert mode: use Luau, say where each script goes, never trust values from the client."
+            code_words = ("كود", "سكريبت", "اسكربت", "script", "cmd bar", "command bar", "local ", "function", "```")
+            wants_code = code_mode or any(w in text.lower() for w in code_words)
+            if wants_code:
+                sys_inst += (" Before replying, trace the code step by step: check the logic does what was asked, "
+                             "that only real APIs are used, and that it will not lag (no needless thousands of objects). "
+                             "Fix problems first, keep the code as short and simple as possible.")
             try:
                 if files and not is_pro:
                     raise ValueError("pro")
@@ -288,10 +295,22 @@ if prompt:
                     model=model, temperature=0.2,
                     # موديل الصور حده المجاني صغير، فالرد لازم يبقى قصير
                     **({"reasoning_effort": "none", "max_completion_tokens": 900} if model == VISION_MODEL
-                       else {"reasoning_effort": "high" if is_pro else "low"}),
+                       else {"reasoning_effort": "high" if is_pro or wants_code else "low"}),
                     messages=[{"role": "system", "content": sys_inst}, *history,
                               {"role": "user", "content": content}])
                 answer = re.sub(r"(?s)<think>.*?</think>", "", resp.choices[0].message.content).strip()
+                if double_check and not images:
+                    try:
+                        review = client.chat.completions.create(
+                            model=TEXT_MODEL, temperature=0, reasoning_effort="high",
+                            messages=[{"role": "system", "content": sys_inst}, *history,
+                                      {"role": "user", "content": content},
+                                      {"role": "assistant", "content": answer},
+                                      {"role": "user", "content": "Check your answer above for factual, logic, grammar and code errors. "
+                                                                  "Reply with the corrected final answer only, in the same language."}])
+                        answer = re.sub(r"(?s)<think>.*?</think>", "", review.choices[0].message.content).strip() or answer
+                    except Exception:
+                        answer += "\n\n(المراجعة ما تمتش بسبب حد الاستخدام.)"
                 if len(images) > 3:
                     answer += "\n\n(قريت أول 3 صور بس، ابعت الباقي في رسالة تانية.)"
                 if links:
