@@ -33,7 +33,8 @@ ICON_JS = """
 export default function ({ data }) {
   const w = window.top, d = w.document, start = w.location.origin + "/";
   const manifest = {
-    id: "/r3d-ai", name: "R3D AI", short_name: "R3D AI", start_url: start, scope: start,
+    id: "/r3d-ai", name: "R3D AI", short_name: "R3D AI", scope: start,
+    start_url: start + "?embed=true&embed_options=dark_theme",
     display: "standalone", background_color: "#000000", theme_color: "#000000",
     icons: [{ src: data.icon, sizes: "512x512", type: "image/png" }]
   };
@@ -228,8 +229,8 @@ if prompt:
         with st.spinner("R3D is thinking..."):
             sys_inst = ("You are R3D AI. Reply in the language of the user (Arabic if unsure). "
                         "Never use LaTeX, write math as plain text. Put code only in code blocks. "
-                        "Base factual claims on search results when given. If you are not sure, "
-                        "or an image is unclear, say so. Never invent facts, numbers or links. "
+                        "Use search results only when they are relevant; otherwise ignore them and answer from your own knowledge. "
+                        "If you are not sure of a fact, or an image is unclear, say so. Never invent facts, numbers or links. "
                         "For homework, solve every question and explain it simply. "
                         "For greetings just greet back briefly. "
                         "In language exercises apply the target language's own grammar and idioms, never a word-for-word "
@@ -268,9 +269,11 @@ if prompt:
                     model = TEXT_MODEL
                     sources_txt = ""
                     # البحث بس لما السؤال محتاج معلومة من النت
-                    search_words = ("مين", "متى", "امتى", "سنة", "تاريخ", "سعر", "أخبار", "اخبار", "أحدث", "احدث",
-                                    "ابحث", "who ", "when ", "latest", "price", "news")
-                    if web_on and not files and any(w in text.lower() for w in search_words):
+                    # نبحث في أسئلة المعلومات، مش في الكود والطلبات والكلام العادي
+                    skip_words = ("اعمل", "اكتب", "حل ", "ترجم", "اعرب", "أعرب", "انت ", "أنت ", "كود",
+                                  "سكريبت", "script", "```", "local ", "function")
+                    low = text.lower()
+                    if web_on and not files and len(low) > 12 and not code_mode and not any(w in low for w in skip_words):
                         try:
                             blocked = ("spotify", "tiktok", "youtube", "pinterest")
                             res = [r for r in DDGS().text(text, max_results=8)
