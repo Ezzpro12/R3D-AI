@@ -91,6 +91,8 @@ if not st.session_state.get("loaded"):
         saved = json.loads(result.stored)
         chats.update(saved.get("chats", {}))
         titles.update(saved.get("titles", {}))
+        st.session_state.projects = saved.get("projects", {})
+        st.session_state.chat_project = saved.get("chat_project", {})
         st.session_state.pro_code = saved.get("pro", "")
         st.session_state.loaded = True
         st.rerun()
@@ -112,7 +114,62 @@ if st.sidebar.button("+ New chat"):
     st.session_state.chat_id = uuid.uuid4().hex
     st.session_state.messages = []
 
+projects = st.session_state.setdefault("projects", {})
+chat_project = st.session_state.setdefault("chat_project", {})
+
+with st.sidebar.expander("📁 Projects"):
+    project = st.selectbox("المشروع", ["الكل"] + list(projects))
+    new_project = st.text_input("اسم مشروع جديد").strip()
+    rules = st.text_area("تعليمات المشروع")
+    if st.button("إضافة المشروع") and new_project and new_project != "الكل":
+        projects[new_project] = rules
+        st.rerun()
+
+with st.sidebar.expander("📚 Your library"):
+    blocks = [b for c in chats.values() for m in c if m["role"] == "assistant"
+              for b in re.findall(r"```(\w*)\n(.*?)```", m["content"], re.S)]
+    if not blocks:
+        st.caption("الأكواد اللي البوت يكتبها هتظهر هنا.")
+    for lang, block in reversed(blocks[-10:]):
+        st.code(block, language=lang or None)
+
+with st.sidebar.expander("</> Code"):
+    code_mode = st.toggle("وضع البرمجة")
+
+with st.sidebar.expander("🧭 Explore"):
+    ideas = ["اختبرني بـ 5 أسئلة ألماني للمبتدئين، سؤال سؤال",
+             "علمني JavaScript من الأول بتمرين صغير",
+             "اعمل سكريبت Roblox لباب يفتح ويقفل، وقولي أحطه فين"]
+    for idea in ideas:
+        if st.button(idea):
+            st.session_state.queued = idea
+
+with st.sidebar.expander("🔌 Plugins"):
+    web_on = st.toggle("بحث الويب", value=True)
+    teacher = st.toggle("وضع المدرس")
+    roblox = st.toggle("خبير Roblox")
+
+with st.sidebar.expander("⭐ Upgrade"):
+    st.markdown("""**R3D Pro — 5$**
+
+- رفع صور وملفات وفيديو
+- كاميرا جوه الموقع
+- تفكير أعمق في الأسئلة المكتوبة
+
+البوت ممكن يغلط، وفيه حد استخدام مشترك حتى في Pro.""")
+    contact = st.secrets.get("UPGRADE_CONTACT", "")
+    if contact:
+        st.info("للاشتراك (بموافقة ولي الأمر): " + contact)
+    else:
+        st.caption("الاشتراك لسه ما اتفتحش.")
+
+query = st.sidebar.text_input("🔍 Search", placeholder="دور في المحادثات").strip().lower()
+
 for cid in reversed(list(chats)):
+    if project != "الكل" and chat_project.get(cid) != project:
+        continue
+    if query and query not in (title_of(cid) + " ".join(m["content"] for m in chats[cid])).lower():
+        continue
     if st.sidebar.button(title_of(cid), key=cid):
         st.session_state.chat_id = cid
         st.session_state.messages = chats[cid]
@@ -150,6 +207,8 @@ for i, msg in enumerate(st.session_state.messages):
         show_media(media.get((st.session_state.chat_id, i), []))
 
 prompt = st.chat_input("Ask R3D anything...", accept_file="multiple")
+if "queued" in st.session_state:
+    prompt = SimpleNamespace(text=st.session_state.pop("queued"), files=[])
 if is_pro and st.toggle("📷 الكاميرا"):
     shot = st.camera_input("صوّر الصفحة من قريب وفي نور كويس")
     if shot and st.button("ابعت الصورة وحلها"):
@@ -181,6 +240,14 @@ if prompt:
                         "instead of guessing. "
                         "Try to help with any normal question on any topic; do not refuse just because it is "
                         "off-topic or casual. Politely decline only harmful or inappropriate requests.")
+            if project != "الكل":
+                sys_inst += f" Project instructions from the user: {projects.get(project, '')}"
+            if code_mode:
+                sys_inst += " Coding mode: give complete working code, then a short explanation."
+            if teacher:
+                sys_inst += " Teacher mode: give hints first and ask the user to try before giving the answer."
+            if roblox:
+                sys_inst += " Roblox expert mode: use Luau, say where each script goes, never trust values from the client."
             try:
                 if files and not is_pro:
                     raise ValueError("pro")
@@ -203,7 +270,7 @@ if prompt:
                     # البحث بس لما السؤال محتاج معلومة من النت
                     search_words = ("مين", "متى", "امتى", "سنة", "تاريخ", "سعر", "أخبار", "اخبار", "أحدث", "احدث",
                                     "ابحث", "who ", "when ", "latest", "price", "news")
-                    if not files and any(w in text.lower() for w in search_words):
+                    if web_on and not files and any(w in text.lower() for w in search_words):
                         try:
                             blocked = ("spotify", "tiktok", "youtube", "pinterest")
                             res = [r for r in DDGS().text(text, max_results=8)
@@ -236,8 +303,11 @@ if prompt:
         st.markdown(answer)
         st.session_state.messages.append({"role": "assistant", "content": answer})
         chats[st.session_state.chat_id] = st.session_state.messages
+        if project != "الكل":
+            chat_project[st.session_state.chat_id] = project
         st.rerun()
 
 if st.session_state.get("loaded"):
-    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles, "pro": st.session_state.get("pro_code", "")}, ensure_ascii=False)},
+    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles, "pro": st.session_state.get("pro_code", ""),
+                               "projects": projects, "chat_project": chat_project}, ensure_ascii=False)},
           on_stored_change=lambda: None)
