@@ -53,6 +53,23 @@ if "chats" not in st.session_state:
     st.session_state.titles = {}
 chats, titles = st.session_state.chats, st.session_state.titles
 
+# حفظ المحادثات في متصفح كل زائر
+STORE_JS = """
+export default function ({ data, setStateValue }) {
+  if (data.save === null) setStateValue("stored", localStorage.getItem("r3d_chats") || "{}");
+  else localStorage.setItem("r3d_chats", data.save);
+}
+"""
+store = st.components.v2.component("r3d_store", js=STORE_JS)
+if not st.session_state.get("loaded"):
+    result = store(key="store", data={"save": None}, on_stored_change=lambda: None)
+    if result.stored is not None:
+        saved = json.loads(result.stored)
+        chats.update(saved.get("chats", {}))
+        titles.update(saved.get("titles", {}))
+        st.session_state.loaded = True
+        st.rerun()
+
 
 def title_of(cid):
     return titles.get(cid) or chats[cid][0]["content"][:30]
@@ -140,3 +157,7 @@ if prompt:
         st.session_state.messages.append({"role": "assistant", "content": answer})
         chats[st.session_state.chat_id] = st.session_state.messages
         st.rerun()
+
+if st.session_state.get("loaded"):
+    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles}, ensure_ascii=False)},
+          on_stored_change=lambda: None)
