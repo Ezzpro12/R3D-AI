@@ -118,7 +118,10 @@ if prompt:
                         "Base factual claims on search results when given. If you are not sure, "
                         "or an image is unclear, say so. Never invent facts, numbers or links. "
                         "For homework, solve every question and explain it simply. "
-                        "For greetings just greet back briefly.")
+                        "For greetings just greet back briefly. "
+                        "In language exercises apply the target language's own grammar and idioms, never a word-for-word "
+                        "translation from Arabic (German asks for a name with 'Wie', not 'Was'). "
+                        "Check every answer again before replying.")
             try:
                 images = [f for f in files if (f.type or "").startswith("image/")]
                 file_txt = "".join(f"\n[File: {f.name}]\n{read_file(f)}" for f in files if f not in images)
