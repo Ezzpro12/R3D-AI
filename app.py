@@ -121,7 +121,12 @@ if prompt:
                         "For greetings just greet back briefly. "
                         "In language exercises apply the target language's own grammar and idioms, never a word-for-word "
                         "translation from Arabic (German asks for a name with 'Wie', not 'Was'). "
-                        "Check every answer again before replying.")
+                        "Check every answer again before replying. "
+                        "The user often works in Roblox Studio: 'cmd bar' or 'command bar' means the Studio Command Bar "
+                        "(write Luau, not Windows batch). If a request is unclear or lacks context, ask one short question "
+                        "instead of guessing. "
+                        "Try to help with any normal question on any topic; do not refuse just because it is "
+                        "off-topic or casual. Politely decline only harmful or inappropriate requests.")
             try:
                 images = [f for f in files if (f.type or "").startswith("image/")]
                 file_txt = "".join(f"\n[File: {f.name}]\n{read_file(f)}" for f in files if f not in images)
@@ -139,7 +144,10 @@ if prompt:
                 else:
                     model = TEXT_MODEL
                     sources_txt = ""
-                    if not files and len(text.strip()) > 12:
+                    # البحث بس لما السؤال محتاج معلومة من النت
+                    search_words = ("مين", "متى", "امتى", "سنة", "تاريخ", "سعر", "أخبار", "اخبار", "أحدث", "احدث",
+                                    "ابحث", "who ", "when ", "latest", "price", "news")
+                    if not files and any(w in text.lower() for w in search_words):
                         try:
                             blocked = ("spotify", "tiktok", "youtube", "pinterest")
                             res = [r for r in DDGS().text(text, max_results=8)
