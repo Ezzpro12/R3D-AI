@@ -27,6 +27,29 @@ with col2:
 
 client = Groq(api_key=GROQ_KEY)
 
+# حيلة: أيقونة R3D للتطبيق المتثبت بدل أيقونة Streamlit
+ICON_JS = """
+export default function ({ data }) {
+  const w = window.top, d = w.document, start = w.location.origin + "/";
+  const manifest = {
+    id: "/r3d-ai", name: "R3D AI", short_name: "R3D AI", start_url: start, scope: start,
+    display: "standalone", background_color: "#000000", theme_color: "#000000",
+    icons: [{ src: data.icon, sizes: "512x512", type: "image/png" }]
+  };
+  d.querySelectorAll('link[rel="manifest"], link[rel="apple-touch-icon"]').forEach((e) => e.remove());
+  const add = (rel, href) => {
+    const l = d.createElement("link"); l.rel = rel; l.href = href; d.head.appendChild(l);
+  };
+  add("manifest", URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" })));
+  add("apple-touch-icon", data.icon);
+}
+"""
+if os.path.exists("logo.png"):
+    buf = io.BytesIO()
+    Image.open("logo.png").convert("RGBA").resize((512, 512)).save(buf, "PNG")
+    icon = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+    st.components.v2.component("r3d_icon", js=ICON_JS)(key="icon", data={"icon": icon})
+
 
 def image_url(f):
     img = ImageOps.exif_transpose(Image.open(io.BytesIO(f.getvalue()))).convert("RGB")
