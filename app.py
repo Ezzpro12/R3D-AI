@@ -11,6 +11,9 @@ TEXT_MODEL = "openai/gpt-oss-120b"
 user_avatar = "👤"
 model_icon = "logo.png" if os.path.exists("logo.png") else "🔴"
 st.set_page_config(page_title="R3D AI", page_icon=model_icon)
+st.markdown("""<style>
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"] {display: none;}
+</style>""", unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 7])
 with col1:
