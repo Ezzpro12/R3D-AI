@@ -14,6 +14,10 @@ model_icon = "logo.png" if os.path.exists("logo.png") else "🔴"
 st.set_page_config(page_title="R3D AI", page_icon=model_icon)
 st.markdown("""<style>
 [data-testid="stToolbarActions"], [data-testid="stMainMenu"] {display: none;}
+.stButton button, .stFormSubmitButton button {border-radius: 12px; transition: 0.2s;}
+.stButton button:hover {border-color: #ff3b4e; transform: translateY(-1px);}
+section[data-testid="stSidebar"] {border-right: 1px solid #3a1a1f;}
+[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 16px;}
 </style>""", unsafe_allow_html=True)
 
 col1, col2 = st.columns([1, 7])
@@ -112,58 +116,35 @@ elif code:
     st.sidebar.error("الكود غلط")
 
 if st.sidebar.button("+ New chat"):
+    st.session_state.page = "chat"
     st.session_state.chat_id = uuid.uuid4().hex
     st.session_state.messages = []
 
 projects = st.session_state.setdefault("projects", {})
 chat_project = st.session_state.setdefault("chat_project", {})
 
-with st.sidebar.expander("📁 Projects"):
-    project = st.selectbox("المشروع", ["الكل"] + list(projects))
-    new_project = st.text_input("اسم مشروع جديد").strip()
-    rules = st.text_area("تعليمات المشروع")
-    if st.button("إضافة المشروع") and new_project and new_project != "الكل":
-        projects[new_project] = rules
-        st.rerun()
+# حفظ اختيارات الصفحات حتى وهي مقفولة
+for k, v in {"project": "الكل", "web_on": True, "teacher": False, "roblox": False,
+             "double_check": False, "code_mode": False}.items():
+    st.session_state[k] = st.session_state.get(k, v)
 
-with st.sidebar.expander("📚 Your library"):
-    blocks = [b for c in chats.values() for m in c if m["role"] == "assistant"
-              for b in re.findall(r"```(\w*)\n(.*?)```", m["content"], re.S)]
-    if not blocks:
-        st.caption("الأكواد اللي البوت يكتبها هتظهر هنا.")
-    for lang, block in reversed(blocks[-10:]):
-        st.code(block, language=lang or None)
 
-with st.sidebar.expander("</> Code"):
-    code_mode = st.toggle("وضع البرمجة")
+def go(name):
+    st.session_state.page = name
 
-with st.sidebar.expander("🧭 Explore"):
-    ideas = ["اختبرني بـ 5 أسئلة ألماني للمبتدئين، سؤال سؤال",
-             "علمني JavaScript من الأول بتمرين صغير",
-             "اعمل سكريبت Roblox لباب يفتح ويقفل، وقولي أحطه فين"]
-    for idea in ideas:
-        if st.button(idea):
-            st.session_state.queued = idea
 
-with st.sidebar.expander("🔌 Plugins"):
-    web_on = st.toggle("بحث الويب", value=True)
-    teacher = st.toggle("وضع المدرس")
-    roblox = st.toggle("خبير Roblox")
-    double_check = st.toggle("مراجعة مزدوجة (أبطأ)")
+def ask(text):
+    st.session_state.queued = text
+    st.session_state.page = "chat"
 
-with st.sidebar.expander("⭐ Upgrade"):
-    st.markdown("""**R3D Pro — 5$**
 
-- رفع صور وملفات وفيديو
-- كاميرا جوه الموقع
-- تفكير أعمق في الأسئلة المكتوبة
+for name, label in [("projects", "📁 Projects"), ("library", "📚 Library"), ("code", "💻 Code"),
+                    ("explore", "🧭 Explore"), ("plugins", "🔌 Plugins"), ("upgrade", "⭐ Upgrade")]:
+    st.sidebar.button(label, key="nav_" + name, on_click=go, args=(name,), width="stretch",
+                      type="primary" if st.session_state.get("page") == name else "secondary")
 
-البوت ممكن يغلط، وفيه حد استخدام مشترك حتى في Pro.""")
-    contact = st.secrets.get("UPGRADE_CONTACT", "")
-    if contact:
-        st.info("للاشتراك (بموافقة ولي الأمر): " + contact)
-    else:
-        st.caption("الاشتراك لسه ما اتفتحش.")
+project, web_on, teacher = st.session_state.project, st.session_state.web_on, st.session_state.teacher
+roblox, double_check, code_mode = st.session_state.roblox, st.session_state.double_check, st.session_state.code_mode
 
 query = st.sidebar.text_input("🔍 Search", placeholder="دور في المحادثات").strip().lower()
 
@@ -172,7 +153,8 @@ for cid in reversed(list(chats)):
         continue
     if query and query not in (title_of(cid) + " ".join(m["content"] for m in chats[cid])).lower():
         continue
-    if st.sidebar.button(title_of(cid), key=cid):
+    if st.sidebar.button(title_of(cid), key=cid, width="stretch"):
+        st.session_state.page = "chat"
         st.session_state.chat_id = cid
         st.session_state.messages = chats[cid]
 
@@ -201,6 +183,90 @@ def show_media(items):
         elif kind.startswith("audio/"):
             st.audio(data, format=kind)
 
+
+def persist():
+    if st.session_state.get("loaded"):
+        store(key="store", data={"save": json.dumps(
+            {"chats": chats, "titles": titles, "pro": st.session_state.get("pro_code", ""),
+             "projects": projects, "chat_project": chat_project}, ensure_ascii=False)},
+              on_stored_change=lambda: None)
+
+
+page = st.session_state.get("page", "chat")
+if page != "chat":
+    if page == "projects":
+        st.header("📁 Projects")
+        st.selectbox("المشروع الحالي", ["الكل"] + list(projects), key="project")
+        with st.form("new_project", clear_on_submit=True):
+            pname = st.text_input("اسم مشروع جديد").strip()
+            rules = st.text_area("تعليمات المشروع", placeholder="مثلاً: اشرح ألماني لطالب أولى ثانوي")
+            if st.form_submit_button("إنشاء المشروع", type="primary") and pname and pname != "الكل":
+                projects[pname] = rules
+                st.rerun()
+        for pname, rules in projects.items():
+            with st.container(border=True):
+                st.subheader(pname)
+                st.caption(rules or "من غير تعليمات")
+    elif page == "library":
+        st.header("📚 Library")
+        blocks = [(cid, b) for cid, c in chats.items() for m in c if m["role"] == "assistant"
+                  for b in re.findall(r"```(\w*)\n(.*?)```", m["content"], re.S)]
+        if not blocks:
+            st.info("الأكواد اللي R3D يكتبها هتتجمع هنا.")
+        for cid, (lang, block) in reversed(blocks[-20:]):
+            with st.expander(f"{lang or 'code'} • {title_of(cid)}"):
+                st.code(block, language=lang or None)
+    elif page == "code":
+        st.header("💻 R3D Code")
+        st.caption("اكتب المطلوب، و R3D يكتب الكود ويشرحه.")
+        st.toggle("خلي وضع البرمجة شغال في الشات", key="code_mode")
+        lang = st.selectbox("اللغة", ["Roblox Luau", "Python", "JavaScript", "HTML/CSS", "C++"])
+        task = st.text_area("المطلوب أو الكود اللي فيه مشكلة", height=220)
+        if st.button("اكتب / صلّح الكود", type="primary", width="stretch") and task.strip():
+            ask(f"اعمل كود {lang} أو صلّحه:\n{task}")
+            st.rerun()
+    elif page == "explore":
+        st.header("🧭 Explore")
+        cards = [("🇩🇪 ألماني", "اختبرني بـ 5 أسئلة ألماني للمبتدئين، سؤال سؤال"),
+                 ("💻 برمجة", "علمني JavaScript من الأول بتمرين صغير"),
+                 ("🎮 Roblox", "اعمل سكريبت Roblox لباب يفتح ويقفل، وقولي أحطه فين"),
+                 ("🧮 رياضيات", "اديني مسألة معادلات سهلة وصحح إجابتي")]
+        cols = st.columns(2)
+        for n, (head, idea) in enumerate(cards):
+            with cols[n % 2].container(border=True):
+                st.subheader(head)
+                st.caption(idea)
+                st.button("ابدأ", key=f"idea{n}", on_click=ask, args=(idea,), width="stretch")
+    elif page == "plugins":
+        st.header("🔌 Plugins")
+        for key, head, info in [("web_on", "🌐 بحث الويب", "يدور على معلومات ويحط المصادر"),
+                                ("teacher", "👨‍🏫 وضع المدرس", "يديك تلميح قبل الحل"),
+                                ("roblox", "🎮 خبير Roblox", "سكريبتات Luau آمنة ومكانها"),
+                                ("double_check", "✅ مراجعة مزدوجة", "يراجع إجابته (أبطأ)")]:
+            with st.container(border=True):
+                st.toggle(head, key=key)
+                st.caption(info)
+    elif page == "upgrade":
+        st.header("⭐ اختار خطتك")
+        free, pro = st.columns(2)
+        with free.container(border=True):
+            st.subheader("Free")
+            st.title("0$")
+            st.markdown("- أسئلة كتابة\n- بحث الويب\n- حفظ المحادثات\n- Projects و Code")
+        with pro.container(border=True):
+            st.subheader("⭐ R3D Pro")
+            st.title("5$")
+            st.markdown("- كل اللي في Free\n- صور وملفات وفيديو\n- كاميرا\n- تفكير أعمق")
+            contact = st.secrets.get("UPGRADE_CONTACT", "")
+            if is_pro:
+                st.success("Pro شغال عندك")
+            elif contact:
+                st.info("للاشتراك (بموافقة ولي الأمر): " + contact)
+            else:
+                st.button("قريباً", disabled=True, width="stretch")
+        st.caption("R3D ممكن يغلط، وفيه حد استخدام مشترك حتى في Pro.")
+    persist()
+    st.stop()
 
 for i, msg in enumerate(st.session_state.messages):
     av = model_icon if msg["role"] == "assistant" else user_avatar
@@ -332,7 +398,4 @@ if prompt:
             chat_project[st.session_state.chat_id] = project
         st.rerun()
 
-if st.session_state.get("loaded"):
-    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles, "pro": st.session_state.get("pro_code", ""),
-                               "projects": projects, "chat_project": chat_project}, ensure_ascii=False)},
-          on_stored_change=lambda: None)
+persist()
