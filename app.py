@@ -1,5 +1,6 @@
 import os, io, re, base64, json, uuid
 import streamlit as st
+from types import SimpleNamespace
 from PIL import Image, ImageOps
 from groq import Groq
 from ddgs import DDGS
@@ -90,6 +91,7 @@ if not st.session_state.get("loaded"):
         saved = json.loads(result.stored)
         chats.update(saved.get("chats", {}))
         titles.update(saved.get("titles", {}))
+        st.session_state.pro_code = saved.get("pro", "")
         st.session_state.loaded = True
         st.rerun()
 
@@ -97,6 +99,14 @@ if not st.session_state.get("loaded"):
 def title_of(cid):
     return titles.get(cid) or chats[cid][0]["content"][:30]
 
+
+# وضع Pro: الأكواد متخزنة في Secrets
+code = st.sidebar.text_input("كود Pro", type="password", key="pro_code").strip()
+is_pro = bool(code) and code in st.secrets.get("PRO_CODES", [])
+if is_pro:
+    st.sidebar.success("⭐ Pro شغال")
+elif code:
+    st.sidebar.error("الكود غلط")
 
 if st.sidebar.button("+ New chat"):
     st.session_state.chat_id = uuid.uuid4().hex
@@ -120,20 +130,41 @@ if current in chats:
         st.session_state.messages = []
         st.rerun()
 
-for msg in st.session_state.messages:
+media = st.session_state.setdefault("media", {})
+
+
+def show_media(items):
+    for kind, data in items:
+        if kind.startswith("image/"):
+            st.image(data, width=300)
+        elif kind.startswith("video/"):
+            st.video(data, format=kind)
+        elif kind.startswith("audio/"):
+            st.audio(data, format=kind)
+
+
+for i, msg in enumerate(st.session_state.messages):
     av = model_icon if msg["role"] == "assistant" else user_avatar
     with st.chat_message(msg["role"], avatar=av):
         st.markdown(msg["content"])
+        show_media(media.get((st.session_state.chat_id, i), []))
 
 prompt = st.chat_input("Ask R3D anything...", accept_file="multiple")
+if is_pro and st.toggle("📷 الكاميرا"):
+    shot = st.camera_input("صوّر الصفحة من قريب وفي نور كويس")
+    if shot and st.button("ابعت الصورة وحلها"):
+        prompt = SimpleNamespace(text="", files=[shot])
 if prompt:
     text = prompt.text or "حل الأسئلة الموجودة في الملف المرفق واشرح الحل."
     files = prompt.files
     label = text + (f" [{len(files)} file(s) attached]" if files else "")
     history = st.session_state.messages[-6:]
+    items = [(f.type or "", f.getvalue()) for f in files]
+    media[(st.session_state.chat_id, len(st.session_state.messages))] = items
     st.session_state.messages.append({"role": "user", "content": label})
     with st.chat_message("user", avatar=user_avatar):
         st.markdown(label)
+        show_media(items)
     with st.chat_message("assistant", avatar=model_icon):
         with st.spinner("R3D is thinking..."):
             sys_inst = ("You are R3D AI. Reply in the language of the user (Arabic if unsure). "
@@ -151,6 +182,8 @@ if prompt:
                         "Try to help with any normal question on any topic; do not refuse just because it is "
                         "off-topic or casual. Politely decline only harmful or inappropriate requests.")
             try:
+                if files and not is_pro:
+                    raise ValueError("pro")
                 images = [f for f in files if (f.type or "").startswith("image/")]
                 file_txt = "".join(f"\n[File: {f.name}]\n{read_file(f)}" for f in files if f not in images)
                 links = []
@@ -184,7 +217,8 @@ if prompt:
                 resp = client.chat.completions.create(
                     model=model, temperature=0.2,
                     # موديل الصور حده المجاني صغير، فالرد لازم يبقى قصير
-                    **({"reasoning_effort": "none", "max_completion_tokens": 900} if model == VISION_MODEL else {}),
+                    **({"reasoning_effort": "none", "max_completion_tokens": 900} if model == VISION_MODEL
+                       else {"reasoning_effort": "high" if is_pro else "low"}),
                     messages=[{"role": "system", "content": sys_inst}, *history,
                               {"role": "user", "content": content}])
                 answer = re.sub(r"(?s)<think>.*?</think>", "", resp.choices[0].message.content).strip()
@@ -193,7 +227,9 @@ if prompt:
                 if links:
                     answer += "\n\n**Sources:**\n" + "\n".join(links)
             except Exception as e:
-                if "429" in str(e):
+                if str(e) == "pro":
+                    answer = "رفع الملفات والصور في Pro بس ⭐ اكتب الكود في القايمة اللي على الشمال."
+                elif "429" in str(e):
                     answer = "وصلت للحد المجاني. استنى دقيقة وابعت تاني."
                 else:
                     answer = f"Error: {e}"
@@ -203,5 +239,5 @@ if prompt:
         st.rerun()
 
 if st.session_state.get("loaded"):
-    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles}, ensure_ascii=False)},
+    store(key="store", data={"save": json.dumps({"chats": chats, "titles": titles, "pro": st.session_state.get("pro_code", "")}, ensure_ascii=False)},
           on_stored_change=lambda: None)
