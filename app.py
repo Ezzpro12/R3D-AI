@@ -133,7 +133,7 @@ if prompt:
                 urls = saved_images.get(st.session_state.chat_id, []) if images or not files else []
                 if urls:
                     model = VISION_MODEL
-                    content = [{"type": "text", "text": text + file_txt}]
+                    content = [{"type": "text", "text": text + file_txt + "\nرد باختصار: رقم السؤال، الإجابة، وسبب في سطر واحد."}]
                     for url in urls:
                         content.append({"type": "image_url", "image_url": {"url": url}})
                 else:
@@ -152,6 +152,8 @@ if prompt:
                     content = f"QUESTION: {text}\n{file_txt}\n\nSEARCH RESULTS:\n{sources_txt}" if sources_txt or file_txt else text
                 resp = client.chat.completions.create(
                     model=model, temperature=0.2,
+                    # موديل الصور حده المجاني صغير، فالرد لازم يبقى قصير
+                    **({"reasoning_effort": "none", "max_completion_tokens": 900} if model == VISION_MODEL else {}),
                     messages=[{"role": "system", "content": sys_inst}, *history,
                               {"role": "user", "content": content}])
                 answer = re.sub(r"(?s)<think>.*?</think>", "", resp.choices[0].message.content).strip()
@@ -160,7 +162,10 @@ if prompt:
                 if links:
                     answer += "\n\n**Sources:**\n" + "\n".join(links)
             except Exception as e:
-                answer = f"Error: {e}"
+                if "429" in str(e):
+                    answer = "وصلت للحد المجاني. استنى دقيقة وابعت تاني."
+                else:
+                    answer = f"Error: {e}"
         st.markdown(answer)
         st.session_state.messages.append({"role": "assistant", "content": answer})
         chats[st.session_state.chat_id] = st.session_state.messages
